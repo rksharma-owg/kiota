@@ -34,6 +34,11 @@ jobs:
     runs-on: ${{ matrix.binaries.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 9091dab7dda5d9fb2d8a009c52abf33723f22df6
+      - name: Verify contribution commit
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = 9091dab7dda5d9fb2d8a009c52abf33723f22df6
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -46,7 +51,7 @@ jobs:
 
       - id: last_release
         run: |
-          $releaseVersion = gh release list --exclude-drafts --exclude-pre-releases --json tagName,isLatest | ConvertFrom-Json | ? {$_.isLatest -eq $true} | select -first 1 -ExpandProperty tagName
+          $releaseVersion = gh release list --repo microsoft/kiota --exclude-drafts --exclude-pre-releases --json tagName,isLatest | ConvertFrom-Json | ? {$_.isLatest -eq $true} | select -first 1 -ExpandProperty tagName
           $releaseVersion = "$releaseVersion" -replace '^v', ''
           Write-Output "RELEASE_VERSION=$releaseVersion" >> $Env:GITHUB_OUTPUT
         shell: pwsh
@@ -112,6 +117,11 @@ jobs:
             item: "tgz"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 9091dab7dda5d9fb2d8a009c52abf33723f22df6
+      - name: Verify contribution commit
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = 9091dab7dda5d9fb2d8a009c52abf33723f22df6
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -119,7 +129,7 @@ jobs:
 
       - id: last_release
         run: |
-          $releaseVersion = gh release list --exclude-drafts --exclude-pre-releases --json tagName,isLatest | ConvertFrom-Json | ? {$_.isLatest -eq $true} | select -first 1 -ExpandProperty tagName
+          $releaseVersion = gh release list --repo microsoft/kiota --exclude-drafts --exclude-pre-releases --json tagName,isLatest | ConvertFrom-Json | ? {$_.isLatest -eq $true} | select -first 1 -ExpandProperty tagName
           Write-Output "RELEASE_VERSION=$releaseVersion" >> $Env:GITHUB_OUTPUT
         shell: pwsh
         env:
