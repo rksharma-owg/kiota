@@ -1,6 +1,9 @@
 name: Kiota 7319 path regression preflight
 on:
   workflow_dispatch:
+  push:
+    branches: [ci/7319-fork-preflight]
+    paths: [.github/workflows/kiota-7319-path-preflight.yml]
 permissions:
   contents: read
 jobs:
