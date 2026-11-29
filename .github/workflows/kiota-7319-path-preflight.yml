@@ -1,0 +1,24 @@
+name: Kiota 7319 path regression preflight
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  references:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 9091dab7dda5d9fb2d8a009c52abf33723f22df6
+      - name: Verify contribution commit
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = 9091dab7dda5d9fb2d8a009c52abf33723f22df6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - name: Run reference resolution and authorization tests
+        run: dotnet test --project tests/Kiota.Builder.Tests/Kiota.Builder.Tests.csproj -c Release --filter-class Kiota.Builder.Tests.OpenApiExtensions.OpenApiDocumentDownloadServiceTests
