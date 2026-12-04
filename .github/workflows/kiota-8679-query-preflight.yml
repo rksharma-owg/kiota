@@ -1,6 +1,12 @@
 name: Kiota 8679 query parameter preflight
 'on':
   workflow_dispatch: {}
+  push:
+    branches:
+    - ci/8679-preflight-20261204
+    paths:
+    - .github/workflows/kiota-8679-query-preflight.yml
+    - .github/validation/8679/**
 permissions:
   contents: read
 jobs:
