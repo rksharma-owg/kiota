@@ -1,33 +1,28 @@
 name: Check Translations
-
-on:
-  workflow_dispatch:
-  push:
-    branches: [main]
-  pull_request:
-  merge_group:
-
+'on':
+  workflow_dispatch: {}
 permissions:
   contents: read
-
 jobs:
   check-translations:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22.x
-
-      - name: Run translation check
-        run: ./scripts/check-translations.ps1
-        shell: pwsh
-
-      - name: Upload untranslated strings
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: untranslated-strings
-          path: ./untranslated_strings.html
+    - name: Checkout repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        ref: deb2bdb1eb7df24b479826ff5ef8570c48e1aca9
+    - name: Verify exact contribution SHA
+      shell: bash
+      run: test "$(git rev-parse HEAD)" = deb2bdb1eb7df24b479826ff5ef8570c48e1aca9
+    - name: Set up Node.js
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      with:
+        node-version: 22.x
+    - name: Run translation check
+      run: ./scripts/check-translations.ps1
+      shell: pwsh
+    - name: Upload untranslated strings
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: untranslated-strings
+        path: ./untranslated_strings.html
