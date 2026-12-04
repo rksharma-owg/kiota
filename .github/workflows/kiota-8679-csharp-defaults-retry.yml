@@ -1,0 +1,115 @@
+name: Kiota 8679 retry CSharp defaults integration
+'on':
+  push:
+    branches:
+    - ci/8679-preflight-20261204
+    paths:
+    - .github/workflows/kiota-8679-csharp-defaults-retry.yml
+  workflow_dispatch: {}
+permissions:
+  contents: read
+  actions: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        language:
+        - csharp
+        description:
+        - ./tests/Kiota.Builder.IntegrationTests/ModelWithDefaultValues.json
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        ref: deb2bdb1eb7df24b479826ff5ef8570c48e1aca9
+    - name: Verify exact contribution SHA
+      shell: bash
+      run: test "$(git rev-parse HEAD)" = deb2bdb1eb7df24b479826ff5ef8570c48e1aca9
+    - id: replace_url
+      run: ./it/get-description-artifact-key.ps1 -descriptionUrl ${{ matrix.description }}
+      shell: pwsh
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      if: startsWith(matrix.description, './') != true
+      with:
+        name: description-${{ steps.replace_url.outputs.ARTKEY }}
+        path: description
+        run-id: 47393014310
+        github-token: ${{ secrets.GITHUB_TOKEN }}
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        name: generator
+        path: publish
+        run-id: 47393014310
+        github-token: ${{ secrets.GITHUB_TOKEN }}
+    - run: chmod a+x ./publish/kiota
+    - name: Set up JDK 17
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+      with:
+        java-version: '17'
+        distribution: temurin
+        cache: maven
+    - name: Setup .NET
+      if: matrix.language == 'csharp'
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+      with:
+        global-json-file: global.json
+    - name: Setup Go
+      if: matrix.language == 'go'
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+      with:
+        go-version: ^1.25
+    - name: Setup Typescript
+      if: matrix.language == 'typescript'
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      with:
+        node-version: 24.x
+    - name: Setup Ruby
+      if: matrix.language == 'ruby'
+      uses: ruby/setup-ruby@78c62f2208e480ce3d5ae4dfd9b9e181acf48b63
+      with:
+        ruby-version: '3.3'
+        bundler-cache: 'true'
+    - name: Setup PHP
+      if: matrix.language == 'php'
+      uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+      with:
+        php-version: '8.2'
+        coverage: xdebug
+    - name: Setup Python
+      if: matrix.language == 'python'
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      with:
+        python-version: '3.14'
+    - name: Setup Dart
+      if: matrix.language == 'dart'
+      uses: dart-lang/setup-dart@6afc89df92d6eb3834022f73cd65adc8cdfcb92d
+      with:
+        sdk: stable
+    - name: Check if test is suppressed
+      id: check-suppressed
+      run: '$isSuppressed = . ./it/get-is-suppressed.ps1 -descriptionUrl ${{ matrix.description }} -language ${{ matrix.language }}
+
+        Write-Output "IS_SUPPRESSED=$($isSuppressed.ToString().ToLowerInvariant())" >> $Env:GITHUB_OUTPUT
+
+        '
+      shell: pwsh
+    - name: Generate Code
+      shell: pwsh
+      timeout-minutes: 20
+      run: ./it/generate-code.ps1 -descriptionUrl "${{ steps.replace_url.outputs.DESCRIPTION_PATH }}" -descriptionKey ${{ matrix.description }} -language "${{ matrix.language
+        }}"
+      continue-on-error: ${{ steps.check-suppressed.outputs.IS_SUPPRESSED == 'true' }}
+    - name: Execute the IT test
+      shell: pwsh
+      run: ./it/exec-cmd.ps1 -descriptionUrl ${{ matrix.description }} -language ${{ matrix.language }}
+      continue-on-error: ${{ steps.check-suppressed.outputs.IS_SUPPRESSED == 'true' }}
+    - name: Cleanup the IT folder
+      shell: pwsh
+      run: ./it/do-clean.ps1 -language ${{ matrix.language }}
+      if: always()
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      if: always() && github.event_name != 'merge_group'
+      with:
+        name: generation-results-${{ matrix.language }}-${{ steps.replace_url.outputs.ARTKEY }}
+        path: it/${{ matrix.language }}.zip
