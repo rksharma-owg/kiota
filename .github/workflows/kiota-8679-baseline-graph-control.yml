@@ -1,0 +1,54 @@
+name: Kiota 8679 unchanged-main Graph Ruby control
+'on':
+  push:
+    branches:
+    - ci/8679-preflight-20261204
+    paths:
+    - .github/workflows/kiota-8679-baseline-graph-control.yml
+  workflow_dispatch: {}
+permissions:
+  contents: read
+  actions: read
+jobs:
+  baseline-graph-ruby:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        ref: 18cf575ab2fc643b09ebd47997a59c0e2fb5b716
+        path: source
+        persist-credentials: false
+    - name: Verify unchanged target commit
+      shell: bash
+      run: test "$(git -C source rev-parse HEAD)" = 18cf575ab2fc643b09ebd47997a59c0e2fb5b716
+    - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+      with:
+        global-json-file: source/global.json
+    - uses: ruby/setup-ruby@78c62f2208e480ce3d5ae4dfd9b9e181acf48b63
+      with:
+        ruby-version: '3.3'
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        github-token: ${{ secrets.GITHUB_TOKEN }}
+        run-id: 47393014310
+        name: description-https___github_com_microsoftgraph_msgraph_metadata_raw_refs_heads_master_openapi_beta_openapi_yam
+        path: description
+    - name: Build unchanged target generator
+      working-directory: source
+      run: 'dotnet --version
+
+        dotnet build src/kiota/kiota.csproj -c Release -f net10.0'
+    - name: Generate Ruby from the exact patch-run Graph input
+      working-directory: source
+      shell: bash
+      run: "python3 - <<'CONTROL'\nfrom pathlib import Path\nimport json,subprocess,hashlib\nkey='https://github.com/microsoftgraph/msgraph-metadata/raw/refs/heads/master/openapi/beta/openapi.yaml'\n\
+        config=json.loads(Path('it/config.json').read_text())[key]\nsource=next(Path('../description').glob('openapi.*'))\nprint('INPUT_SHA256='+hashlib.file_digest(source.open('rb'),'sha256').hexdigest(),flush=True)\n\
+        args=[]\nfor item in config.get('ExcludePatterns',[]):\n if not item.get('Language') or item['Language']=='ruby':args+=['-e',item['Pattern']]\nfor item in\
+        \ config.get('IncludePatterns',[]):args+=['-i',item['Pattern']]\ncmd=['dotnet','src/kiota/bin/Release/net10.0/kiota.dll','generate','--exclude-backward-compatible','--clean-output','--language','ruby','--openapi',str(source),'--output','../baseline-graph-ruby','--namespace-name','integration_test.client']+args\n\
+        subprocess.run(cmd,check=True)\nCONTROL\n"
+    - name: Parse generated Entity on the upstream Ruby version
+      shell: bash
+      run: 'ruby --version
+
+        ruby -c baseline-graph-ruby/models/entity.rb'
