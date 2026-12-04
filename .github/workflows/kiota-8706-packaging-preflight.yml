@@ -1,6 +1,11 @@
 name: Kiota 8706 standalone packaging verification
 'on':
   workflow_dispatch: {}
+  push:
+    branches:
+    - ci/8679-preflight-20261204
+    paths:
+    - .github/workflows/kiota-8706-packaging-preflight.yml
 permissions:
   contents: read
 jobs:
