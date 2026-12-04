@@ -39,24 +39,28 @@ jobs:
       with:
         global-json-file: source/global.json
     - name: Run query parameter regression tests
-      run: dotnet test --project source/tests/Kiota.Builder.Tests/Kiota.Builder.Tests.csproj -c Release --filter-method "*PreservesOptionalQueryParameterRequiredBySibling*"
+      run: 'dotnet --version
+
+        dotnet test --project tests/Kiota.Builder.Tests/Kiota.Builder.Tests.csproj -c Release --filter-method "*PreservesOptionalQueryParameterRequiredBySibling*"'
+      working-directory: source
     - name: Build generator and verify the real generated CSharp URI
       shell: pwsh
-      run: 'dotnet build source/src/kiota/kiota.csproj -c Release -f net10.0
+      run: 'dotnet build src/kiota/kiota.csproj -c Release -f net10.0
 
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-        dotnet source/src/kiota/bin/Release/net10.0/kiota.dll generate -l CSharp -d validation/.github/validation/8679/openapi.json -o probe/generated -n Discovery
+        dotnet src/kiota/bin/Release/net10.0/kiota.dll generate -l CSharp -d ../validation/.github/validation/8679/openapi.json -o ../probe/generated -n Discovery
         -c ApiClient --clean-output
 
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-        New-Item -ItemType Directory -Force probe/runtime | Out-Null
+        New-Item -ItemType Directory -Force ../probe/runtime | Out-Null
 
-        Copy-Item validation/.github/validation/8679/Program.cs,validation/.github/validation/8679/Probe.csproj probe/runtime
+        Copy-Item ../validation/.github/validation/8679/Program.cs,../validation/.github/validation/8679/Probe.csproj ../probe/runtime
 
-        dotnet run --project probe/runtime/Probe.csproj -c Release
+        dotnet run --project ../probe/runtime/Probe.csproj -c Release
 
         exit $LASTEXITCODE
 
         '
+      working-directory: source
