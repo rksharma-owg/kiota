@@ -1,0 +1,70 @@
+name: Kiota 8679 alternate macOS validation
+'on':
+  push:
+    branches:
+    - ci/8679-preflight-20261204
+    paths:
+    - .github/workflows/kiota-8679-macos-intel-preflight.yml
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  query-parameters:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+        - macos-15-intel
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        ref: ${{ github.sha }}
+        path: validation
+        persist-credentials: false
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        ref: deb2bdb1eb7df24b479826ff5ef8570c48e1aca9
+        path: source
+        persist-credentials: false
+    - name: Verify exact contribution SHA
+      shell: bash
+      run: test "$(git -C source rev-parse HEAD)" = deb2bdb1eb7df24b479826ff5ef8570c48e1aca9
+    - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+      with:
+        global-json-file: source/global.json
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+      with:
+        go-version: stable
+    - name: Run query parameter regression tests
+      run: 'dotnet --version
+
+        dotnet test --project tests/Kiota.Builder.Tests/Kiota.Builder.Tests.csproj -c Release --filter-method "*PreservesOptionalQueryParameterRequiredBySibling*"'
+      working-directory: source
+    - name: Build generator and verify the real generated CSharp URI
+      shell: pwsh
+      run: 'dotnet build src/kiota/kiota.csproj -c Release -f net10.0
+
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+        dotnet src/kiota/bin/Release/net10.0/kiota.dll generate -l CSharp -d ../validation/.github/validation/8679/openapi.json -o ../probe/generated -n Discovery
+        -c ApiClient --clean-output
+
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+        New-Item -ItemType Directory -Force ../probe/runtime | Out-Null
+
+        Copy-Item ../validation/.github/validation/8679/Program.cs,../validation/.github/validation/8679/Probe.csproj ../probe/runtime
+
+        dotnet run --project ../probe/runtime/Probe.csproj -c Release
+
+        exit $LASTEXITCODE
+
+        '
+      working-directory: source
+    - name: Run full solution on the available macOS Intel runner
+      working-directory: source
+      shell: bash
+      run: 'dotnet build kiota.slnx
+
+        dotnet test kiota.slnx --no-build --verbosity normal'
