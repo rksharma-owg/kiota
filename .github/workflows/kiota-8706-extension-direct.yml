@@ -1,0 +1,65 @@
+name: Kiota 8706 current-main actual VS Code tests
+on:
+  push:
+    branches: [ci/8679-current-main-vscode-tests]
+permissions:
+  contents: read
+  actions: read
+env:
+  MERGE_SHA: bf741f43d58409b502ecb4d6cd0dc9a775382938
+  BASE_SHA: 1f7e2670bf433f613a6bd02d665f79f751a6357c
+  HEAD_SHA: deb2bdb1eb7df24b479826ff5ef8570c48e1aca9
+jobs:
+  vscode-tests:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.MERGE_SHA }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify patch, target, and native ARM64
+        run: |
+          test "$(uname -m)" = arm64
+          test "$RUNNER_ARCH" = ARM64
+          test "$(git rev-parse HEAD)" = "$MERGE_SHA"
+          test "$(git rev-parse HEAD^1)" = "$BASE_SHA"
+          test "$(git rev-parse HEAD^2)" = "$HEAD_SHA"
+          git show -s --format='%H %P %T'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.x
+      - name: Prepare the same VS Code release metadata
+        run: scripts/update-vscode-releases.ps1 -version v1.39.0 -packageJsonFilePath ./vscode/packages/microsoft-kiota/package.json -runtimeFilePath ./vscode/packages/npm-package/lib/runtime.json -online
+        shell: pwsh
+      - name: Install locked dependencies
+        run: npm ci
+        working-directory: vscode
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: osx-arm64
+          path: vscode/packages/npm-package/.kiotabin/1.39.0/osx-arm64
+          run-id: 47653243775
+          github-token: ${{ github.token }}
+      - name: Build the test suite and run vscode-test explicitly
+        working-directory: vscode/packages/microsoft-kiota
+        shell: bash
+        run: |
+          binary=../npm-package/.kiotabin/1.39.0/osx-arm64/kiota
+          chmod +x "$binary"
+          file "$binary" | grep arm64
+          npm run pretest
+          KIOTA_VSCODE_TEST_PROFILE="$(mktemp -d /tmp/k8706.XXXXXXXX)"
+          export KIOTA_VSCODE_TEST_PROFILE
+          cat > .vscode-test-validation.mjs <<'CONFIG'
+          import config from './.vscode-test.mjs';
+          export default {
+            ...config,
+            tests: config.tests.map((test) => ({
+              ...test,
+              launchArgs: [...(test.launchArgs ?? []), '--user-data-dir=' + process.env.KIOTA_VSCODE_TEST_PROFILE],
+            })),
+          };
+          CONFIG
+          ../../node_modules/.bin/vscode-test --config .vscode-test-validation.mjs --coverage --fail-zero
