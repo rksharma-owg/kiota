@@ -1,30 +1,193 @@
-name: Kiota 8679 query parameter preflight
+---
+name: Kiota 8706 alternate native macOS ARM validation
 'on':
   workflow_dispatch: {}
   push:
     branches:
     - ci/8679-preflight-20261204
     paths:
-    - .github/workflows/kiota-8679-query-preflight.yml
-    - .github/validation/8679/**
+    - ".github/workflows/kiota-8679-query-preflight.yml"
 permissions:
   contents: read
 jobs:
-  query-parameters:
-    runs-on: ${{ matrix.os }}
+  release:
     strategy:
       fail-fast: false
       matrix:
         os:
-        - ubuntu-latest
-        - ubuntu-24.04-arm
-        - macos-latest
-        - windows-latest
-        - windows-11-arm
+        - macos-15
+    runs-on: "${{ matrix.os }}"
     steps:
+    - name: Verify native ARM runner and record environment
+      shell: bash
+      run: |-
+        set -euo pipefail
+        uname -m
+        sw_vers
+        printf 'ImageOS=%s ImageVersion=%s RunnerArch=%s\n' "${ImageOS:-unknown}" "${ImageVersion:-unknown}" "$RUNNER_ARCH"
+        test "$(uname -m)" = arm64
+        test "$RUNNER_ARCH" = ARM64
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
-        ref: ${{ github.sha }}
+        ref: deb2bdb1eb7df24b479826ff5ef8570c48e1aca9
+    - name: Verify exact contribution SHA
+      shell: bash
+      run: test "$(git rev-parse HEAD)" = deb2bdb1eb7df24b479826ff5ef8570c48e1aca9
+    - name: Setup .NET
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+      with:
+        global-json-file: global.json
+    - name: Restore dependencies
+      run: dotnet restore kiota.slnx
+    - name: Test private credential storage
+      shell: bash
+      run: |
+        dotnet test --project ./tests/Kiota.Builder.Tests/Kiota.Builder.Tests.csproj -c Release --filter-class "Kiota.Builder.Tests.SearchProviders.GitHub.Authentication.*"
+        dotnet test --project ./tests/Kiota.Tests/Kiota.Tests.csproj -c Release --filter-class "Kiota.Tests.GitHubLogoutTests"
+    - name: Publish ${{ matrix.os }}
+      run: dotnet publish ./src/kiota/kiota.csproj -c Release -p:PublishSingleFile=true
+        -o ./${{ matrix.os }} -f net10.0
+    - name: Upload artifact
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: "${{ matrix.os }}"
+        path: "./${{ matrix.os }}"
+    - name: Isolate the binary
+      if: runner.os != 'Windows'
+      run: |
+        mkdir ./${{ matrix.os }}-standalone
+        cp ./${{ matrix.os }}/kiota ./${{ matrix.os }}-standalone/kiota
+    - name: Check the built in default settings
+      if: runner.os != 'Windows'
+      run: |
+        INFO_RESULT=$(./${{ matrix.os }}-standalone/kiota info -l Java)
+        if [[ $INFO_RESULT == *"maturity level"* ]]; then
+          echo "Built in defaults are working"
+        else
+          echo "Built in defaults NOT working"
+          ./${{ matrix.os }}/kiota info -l Java
+          exit 1
+        fi
+    - name: Isolate the binary
+      if: runner.os == 'Windows'
+      run: |
+        mkdir ./${{ matrix.os }}-standalone
+        cp ./${{ matrix.os }}/kiota.exe ./${{ matrix.os }}-standalone/kiota.exe
+    - name: Check the built in default settings
+      if: runner.os == 'Windows'
+      shell: bash
+      run: |
+        INFO_RESULT=$(./${{ matrix.os }}-standalone/kiota.exe info -l Java)
+        if [[ $INFO_RESULT == *"maturity level"* ]]; then
+          echo "Built in defaults are working"
+        else
+          echo "Built in defaults NOT working"
+          ./${{ matrix.os }}/kiota info -l Java
+          exit 1
+        fi
+  vscode:
+    strategy:
+      fail-fast: false
+      matrix:
+        binaries:
+        - architecture: osx-arm64
+          os: macos-15
+    runs-on: "${{ matrix.binaries.os }}"
+    steps:
+    - name: Verify native ARM runner and record environment
+      shell: bash
+      run: |-
+        set -euo pipefail
+        uname -m
+        sw_vers
+        printf 'ImageOS=%s ImageVersion=%s RunnerArch=%s\n' "${ImageOS:-unknown}" "${ImageVersion:-unknown}" "$RUNNER_ARCH"
+        test "$(uname -m)" = arm64
+        test "$RUNNER_ARCH" = ARM64
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        ref: deb2bdb1eb7df24b479826ff5ef8570c48e1aca9
+    - name: Verify exact contribution SHA
+      shell: bash
+      run: test "$(git rev-parse HEAD)" = deb2bdb1eb7df24b479826ff5ef8570c48e1aca9
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      with:
+        node-version: 24.x
+    - name: Use .NET SDK from global.json
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+      with:
+        global-json-file: global.json
+    - id: last_release
+      run: |
+        $releaseVersion = gh release list --repo microsoft/kiota --exclude-drafts --exclude-pre-releases --json tagName,isLatest | ConvertFrom-Json | ? {$_.isLatest -eq $true} | select -first 1 -ExpandProperty tagName
+        $releaseVersion = "$releaseVersion" -replace '^v', ''
+        Write-Output "RELEASE_VERSION=$releaseVersion" >> $Env:GITHUB_OUTPUT
+      shell: pwsh
+      env:
+        GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+    - run: scripts/update-vscode-releases.ps1 -version "v${{ steps.last_release.outputs.RELEASE_VERSION
+        }}" -packageJsonFilePath "./vscode/packages/microsoft-kiota/package.json"
+        -runtimeFilePath "./vscode/packages/npm-package/lib/runtime.json" -online
+      shell: pwsh
+    - name: Install dependencies
+      run: npm ci
+      working-directory: vscode
+    - name: Publish kiota for testing - ${{ matrix.binaries.os }} - ${{ matrix.binaries.architecture
+        }}
+      run: 'dotnet publish src/kiota/kiota.csproj -c Release --runtime ${{ matrix.binaries.architecture
+        }} -p:PublishSingleFile=true --self-contained --output vscode/packages/npm-package/.kiotabin/${{
+        steps.last_release.outputs.RELEASE_VERSION }}/${{ matrix.binaries.architecture
+        }} -f net10.0
+
+        '
+      shell: pwsh
+    - name: Lint
+      run: npm run lint
+      working-directory: vscode
+    - name: Run tests - package
+      run: |
+        if [[ "${{ matrix.binaries.os }}" == "ubuntu-latest" ]]; then
+          xvfb-run -a npm run test:package:coverage
+        else
+          npm run test:package:coverage
+        fi
+      shell: bash
+      working-directory: vscode
+    - name: Run tests - vscode
+      run: |
+        if [[ "${{ matrix.binaries.os }}" == "ubuntu-latest" ]]; then
+          xvfb-run -a npm run test:vscode:coverage
+        else
+          npm run test:vscode:coverage
+        fi
+      shell: bash
+      working-directory: vscode
+    - name: Upload artifact
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: "${{ matrix.binaries.architecture }}"
+        path: vscode/packages/npm-package/.kiotabin/${{ steps.last_release.outputs.RELEASE_VERSION
+          }}/${{ matrix.binaries.architecture }}
+        retention-days: 3
+  query:
+    runs-on: "${{ matrix.os }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+        - macos-15
+    steps:
+    - name: Verify native ARM runner and record environment
+      shell: bash
+      run: |-
+        set -euo pipefail
+        uname -m
+        sw_vers
+        printf 'ImageOS=%s ImageVersion=%s RunnerArch=%s\n' "${ImageOS:-unknown}" "${ImageVersion:-unknown}" "$RUNNER_ARCH"
+        test "$(uname -m)" = arm64
+        test "$RUNNER_ARCH" = ARM64
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        ref: "${{ github.sha }}"
         path: validation
         persist-credentials: false
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -39,28 +202,19 @@ jobs:
       with:
         global-json-file: source/global.json
     - name: Run query parameter regression tests
-      run: 'dotnet --version
-
-        dotnet test --project tests/Kiota.Builder.Tests/Kiota.Builder.Tests.csproj -c Release --filter-method "*PreservesOptionalQueryParameterRequiredBySibling*"'
+      run: |-
+        dotnet --version
+        dotnet test --project tests/Kiota.Builder.Tests/Kiota.Builder.Tests.csproj -c Release --filter-method "*PreservesOptionalQueryParameterRequiredBySibling*"
       working-directory: source
     - name: Build generator and verify the real generated CSharp URI
       shell: pwsh
-      run: 'dotnet build src/kiota/kiota.csproj -c Release -f net10.0
-
+      run: |
+        dotnet build src/kiota/kiota.csproj -c Release -f net10.0
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-        dotnet src/kiota/bin/Release/net10.0/kiota.dll generate -l CSharp -d ../validation/.github/validation/8679/openapi.json -o ../probe/generated -n Discovery
-        -c ApiClient --clean-output
-
+        dotnet src/kiota/bin/Release/net10.0/kiota.dll generate -l CSharp -d ../validation/.github/validation/8679/openapi.json -o ../probe/generated -n Discovery -c ApiClient --clean-output
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
         New-Item -ItemType Directory -Force ../probe/runtime | Out-Null
-
         Copy-Item ../validation/.github/validation/8679/Program.cs,../validation/.github/validation/8679/Probe.csproj ../probe/runtime
-
         dotnet run --project ../probe/runtime/Probe.csproj -c Release
-
         exit $LASTEXITCODE
-
-        '
       working-directory: source
