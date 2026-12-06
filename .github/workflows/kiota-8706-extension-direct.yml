@@ -37,6 +37,9 @@ jobs:
       - name: Install locked dependencies
         run: npm ci
         working-directory: vscode
+      - name: Build the local Kiota npm package
+        run: npm run build --workspace=@microsoft/kiota
+        working-directory: vscode
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: osx-arm64
