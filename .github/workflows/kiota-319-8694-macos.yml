@@ -1,0 +1,203 @@
+name: Kiota Go and Ruby native macOS preflight
+on:
+  push:
+    branches: [ci/kiota-319-8694-macos-26]
+permissions:
+  contents: read
+
+jobs:
+  standalone:
+    name: Publish and test macOS (${{ matrix.source.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        source:
+          - name: go-319
+            sha: b2adcb42edb4eac204d9d2d908f3f181d67e2a17
+          - name: ruby-8694
+            sha: 954b434c16883fd1030bea94db887970dda96636
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.source.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify ARM64 runner and source
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ matrix.source.sha }}
+        run: |
+          test "$(uname -m)" = arm64
+          test "$RUNNER_ARCH" = ARM64
+          test "$(sw_vers -productVersion | cut -d. -f1)" = 26
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse HEAD^)" = 91e19da7738900eea5e51b658e5ee803d8bd92d1
+          git show -s --format='%H %P %T'
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Restore dependencies
+        run: dotnet restore kiota.slnx
+      - name: Test private credential storage
+        shell: bash
+        run: |
+          dotnet test --project ./tests/Kiota.Builder.Tests/Kiota.Builder.Tests.csproj -c Release --filter-class "Kiota.Builder.Tests.SearchProviders.GitHub.Authentication.*"
+          dotnet test --project ./tests/Kiota.Tests/Kiota.Tests.csproj -c Release --filter-class "Kiota.Tests.GitHubLogoutTests"
+      - name: Publish macos-26
+        run: dotnet publish ./src/kiota/kiota.csproj -c Release -p:PublishSingleFile=true -o ./macos-26 -f net10.0
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-26-release-${{ matrix.source.name }}
+          path: ./macos-26
+
+      # Mac and Linux
+      - name: Isolate the binary
+        if: runner.os != 'Windows'
+        run: |
+          mkdir ./macos-26-standalone
+          cp ./macos-26/kiota ./macos-26-standalone/kiota
+      - name: Check the built in default settings
+        if: runner.os != 'Windows'
+        run: |
+          INFO_RESULT=$(./macos-26-standalone/kiota info -l Java)
+          if [[ $INFO_RESULT == *"maturity level"* ]]; then
+            echo "Built in defaults are working"
+          else
+            echo "Built in defaults NOT working"
+            ./macos-26/kiota info -l Java
+            exit 1
+          fi
+
+      # Win
+      - name: Isolate the binary
+        if: runner.os == 'Windows'
+        run: |
+          mkdir ./macos-26-standalone
+          cp ./macos-26/kiota.exe ./macos-26-standalone/kiota.exe
+      - name: Check the built in default settings
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          INFO_RESULT=$(./macos-26-standalone/kiota.exe info -l Java)
+          if [[ $INFO_RESULT == *"maturity level"* ]]; then
+            echo "Built in defaults are working"
+          else
+            echo "Built in defaults NOT working"
+            ./macos-26/kiota info -l Java
+            exit 1
+          fi
+
+  vscode:
+    name: Test VS Code on macOS (${{ matrix.source.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        source:
+          - name: go-319
+            sha: b2adcb42edb4eac204d9d2d908f3f181d67e2a17
+          - name: ruby-8694
+            sha: 954b434c16883fd1030bea94db887970dda96636
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.source.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify ARM64 runner and source
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ matrix.source.sha }}
+        run: |
+          test "$(uname -m)" = arm64
+          test "$RUNNER_ARCH" = ARM64
+          test "$(sw_vers -productVersion | cut -d. -f1)" = 26
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse HEAD^)" = 91e19da7738900eea5e51b658e5ee803d8bd92d1
+          git show -s --format='%H %P %T'
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.x
+
+      - name: Use .NET SDK from global.json
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - id: last_release
+        run: |
+          $releaseVersion = gh release list --exclude-drafts --exclude-pre-releases --json tagName,isLatest | ConvertFrom-Json | ? {$_.isLatest -eq $true} | select -first 1 -ExpandProperty tagName
+          $releaseVersion = "$releaseVersion" -replace '^v', ''
+          Write-Output "RELEASE_VERSION=$releaseVersion" >> $Env:GITHUB_OUTPUT
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: microsoft/kiota
+
+      - run: scripts/update-vscode-releases.ps1 -version "v${{ steps.last_release.outputs.RELEASE_VERSION }}" -packageJsonFilePath "./vscode/packages/microsoft-kiota/package.json" -runtimeFilePath "./vscode/packages/npm-package/lib/runtime.json" -online
+        shell: pwsh
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: vscode
+
+      - name: Publish kiota for testing - macos-26 - osx-arm64
+        run: |
+          dotnet publish src/kiota/kiota.csproj -c Release --runtime osx-arm64 -p:PublishSingleFile=true --self-contained --output vscode/packages/npm-package/.kiotabin/${{ steps.last_release.outputs.RELEASE_VERSION }}/osx-arm64 -f net10.0
+        shell: pwsh
+
+      - name: Lint
+        run: npm run lint
+        working-directory: vscode
+
+      - name: Run tests - package
+        run: |
+          if [[ "macos-26" == "ubuntu-latest" ]]; then
+            xvfb-run -a npm run test:package:coverage
+          else
+            npm run test:package:coverage
+          fi
+        shell: bash
+        working-directory: vscode
+
+      - name: Run tests - vscode
+        run: |
+          if [[ "macos-26" == "ubuntu-latest" ]]; then
+            xvfb-run -a npm run test:vscode:coverage
+          else
+            npm run test:vscode:coverage
+          fi
+        shell: bash
+        working-directory: vscode
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: osx-arm64-${{ matrix.source.name }}
+          path: vscode/packages/npm-package/.kiotabin/${{ steps.last_release.outputs.RELEASE_VERSION }}/osx-arm64
+          retention-days: 3
+
+      - name: Run the real VS Code test host
+        working-directory: vscode/packages/microsoft-kiota
+        shell: bash
+        run: |
+          binary=../npm-package/.kiotabin/${{ steps.last_release.outputs.RELEASE_VERSION }}/osx-arm64/kiota
+          file "$binary" | grep arm64
+          npm run pretest
+          export KIOTA_VSCODE_TEST_PROFILE="$(mktemp -d)"
+          cat > .vscode-test-validation.mjs <<'CONFIG'
+          import config from './.vscode-test.mjs';
+          export default {
+            ...config,
+            tests: config.tests.map(test => ({
+              ...test,
+              launchArgs: [...(test.launchArgs ?? []), '--user-data-dir=' + process.env.KIOTA_VSCODE_TEST_PROFILE],
+            })),
+          };
+          CONFIG
+          ../../node_modules/.bin/vscode-test --config .vscode-test-validation.mjs --coverage --fail-zero
