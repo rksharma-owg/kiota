@@ -1,0 +1,81 @@
+name: Kiota Go patch Java Maven Central retry
+on:
+  push:
+    branches: [ci/kiota-go-319-maven-retry]
+permissions:
+  contents: read
+  actions: read
+env:
+  SOURCE_SHA: b2adcb42edb4eac204d9d2d908f3f181d67e2a17
+  BASE_SHA: 91e19da7738900eea5e51b658e5ee803d8bd92d1
+jobs:
+  integration:
+    strategy:
+      fail-fast: false
+      matrix:
+        description:
+          - ./tests/Kiota.Builder.IntegrationTests/ToDoApi.yaml
+          - https://developers.notion.com/openapi.json
+          - https://raw.githubusercontent.com/meraki/openapi/refs/heads/master/openapi/spec3.json
+    env:
+      DESCRIPTION: ${{ matrix.description }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify source and base
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse HEAD^)" = "$BASE_SHA"
+          git show -s --format='%H %P %T'
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - run: dotnet restore kiota.slnx
+      - name: Publish the generator with the upstream settings
+        run: |
+          dotnet publish ./src/kiota/kiota.csproj -c Release -p:PublishSingleFile=true -p:PublishReadyToRun=true -o ./publish -f net10.0
+          chmod a+x ./publish/kiota
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          java-version: "17"
+          distribution: temurin
+          cache: maven
+      - name: Use the Google Cloud mirror for Maven Central
+        shell: bash
+        run: |
+          mkdir -p ~/.m2
+          if [[ -f ~/.m2/settings.xml ]]; then cp ~/.m2/settings.xml "$RUNNER_TEMP/maven-original-settings.xml"; fi
+          cat > ~/.m2/settings.xml <<'XML'
+          <settings>
+            <mirrors>
+              <mirror>
+                <id>google-maven-central</id>
+                <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+                <mirrorOf>central</mirrorOf>
+              </mirror>
+            </mirrors>
+          </settings>
+          XML
+      - name: Resolve the original input artifact
+        id: description
+        run: ./it/get-description-artifact-key.ps1 -descriptionUrl $Env:DESCRIPTION
+        shell: pwsh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: startsWith(matrix.description, './') != true
+        with:
+          name: description-${{ steps.description.outputs.ARTKEY }}
+          path: description
+          run-id: 48320815796
+          github-token: ${{ github.token }}
+      - name: Generate Code
+        shell: pwsh
+        env:
+          DESCRIPTION_PATH: ${{ steps.description.outputs.DESCRIPTION_PATH }}
+        run: ./it/generate-code.ps1 -descriptionUrl $Env:DESCRIPTION_PATH -descriptionKey $Env:DESCRIPTION -language java
+      - name: Execute the IT test
+        shell: pwsh
+        run: ./it/exec-cmd.ps1 -descriptionUrl $Env:DESCRIPTION -language java
