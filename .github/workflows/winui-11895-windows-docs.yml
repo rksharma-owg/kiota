@@ -1,0 +1,74 @@
+name: WinUI 11895 Windows documentation validation
+on:
+  push:
+    branches: [ci/winui-11895-windows-docs]
+permissions:
+  contents: read
+jobs:
+  docs:
+    name: Windows docs (${{ matrix.kind }})
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kind: baseline
+            revision: d9585d82cb57fa7e7fff056880352a654d1a10f7
+          - kind: candidate
+            revision: c890ccb7ccc30895edf66f37f6ac41502a2902f0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: rksharma-owg/microsoft-ui-xaml
+          ref: ${{ matrix.revision }}
+          path: winui
+          persist-credentials: false
+      - name: Verify exact WinUI checkout and runner
+        env:
+          EXPECTED_REVISION: ${{ matrix.revision }}
+        working-directory: winui
+        run: |
+          $actual = (git rev-parse HEAD).Trim()
+          if ($actual -cne $env:EXPECTED_REVISION) { throw "Unexpected WinUI revision $actual" }
+          Write-Output "Tested WinUI revision $actual"
+          Write-Output "Runner OS: $env:RUNNER_OS"
+          Write-Output "Runner architecture: $env:RUNNER_ARCH"
+          node --version
+          npm --version
+      - name: Run WinUI's Validate doc links command
+        working-directory: winui/docs
+        run: npx --yes unbroken -d external -e .unbroken_exclusions
+        timeout-minutes: 10
+      - name: Verify both TitleBar cross-links and appendix headings
+        if: matrix.kind == 'candidate'
+        working-directory: winui
+        run: |
+          @'
+          import pathlib
+          import re
+          import subprocess
+
+          prefixes = ("docs/api-specs/TitleBar", "docs/design-notes/TitleBar")
+          tracked = set(subprocess.check_output(["git", "ls-files", "-z"], text=True).split("\0"))
+          for prefix in prefixes:
+              functional = "titlebar-functional-spec.md"
+              developer = "titleBar-dev-spec.md"
+              targets = {
+                  functional: ("Dev Spec", developer, "appendix"),
+                  developer: ("Functional Spec", functional, None),
+              }
+              for source, (label, file, anchor) in targets.items():
+                  source_path = f"{prefix}/{source}"
+                  target_path = f"{prefix}/{file}"
+                  assert source_path in tracked, source_path
+                  assert target_path in tracked, target_path
+                  text = pathlib.Path(source_path).read_text(encoding="utf-8-sig")
+                  href = file if anchor is None else f"{file}#{anchor}"
+                  assert f"[{label}]({href})" in text, (source_path, href)
+                  if anchor:
+                      target = pathlib.Path(target_path).read_text(encoding="utf-8-sig")
+                      assert re.search(r"^#+\s+Appendix\s*$", target, re.MULTILINE), target_path
+                  print(f"{source_path}: {href} verified")
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
