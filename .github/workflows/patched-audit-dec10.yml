@@ -1,0 +1,36 @@
+name: Kiota isolated dependency restore validation
+on:
+  push:
+    branches: [ci/kiota-patched-audit-dec10]
+permissions:
+  contents: read
+  code-quality: write
+jobs:
+  isolated-dotnet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 5ec003a28c9c06fd17a8c04c361a1a0f1346e310
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact diagnostic checkout and parent
+        run: |
+          test "$(git rev-parse HEAD)" = "5ec003a28c9c06fd17a8c04c361a1a0f1346e310"
+          test "$(git show --format=%P -s HEAD)" = "feff3d7566cd128877b42736b61e941841597cb6"
+          git show --stat --oneline HEAD
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: stable
+      - name: Restore with the stock audit
+        run: dotnet restore kiota.slnx
+      - name: Check formatting
+        run: dotnet format --verify-no-changes
+      - name: Build
+        run: dotnet build kiota.slnx --no-restore
+      - name: Test
+        run: dotnet test kiota.slnx --no-build --verbosity normal --results-directory=./TestResults --coverlet --coverlet-output-format cobertura --coverlet-include '[Kiota.Builder]*' --coverlet-include '[kiota]*' --coverlet-exclude '[*.Tests]*' --report-gh
