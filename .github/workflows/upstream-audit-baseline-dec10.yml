@@ -1,0 +1,22 @@
+name: Kiota upstream audit baseline
+on:
+  push:
+    branches: [ci/kiota-upstream-audit-dec10]
+permissions:
+  contents: read
+jobs:
+  upstream-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: feff3d7566cd128877b42736b61e941841597cb6
+          persist-credentials: false
+      - name: Verify upstream revision
+        run: test "$(git rev-parse HEAD)" = "feff3d7566cd128877b42736b61e941841597cb6"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - name: Restore dependencies using the stock audit
+        run: dotnet restore kiota.slnx
