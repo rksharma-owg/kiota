@@ -1,0 +1,87 @@
+name: Kiota dependency servicing VSIX and npm artifacts
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/kiota-deps-vscode-packages-dec11]
+
+env:
+  SOURCE_SHA: "5ec003a28c9c06fd17a8c04c361a1a0f1346e310"
+  BASE_SHA: "feff3d7566cd128877b42736b61e941841597cb6"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        builds:
+          - name: "VS Code Extension"
+            path: "microsoft-kiota"
+            id: "vscode"
+            item: "vsix"
+          - name: "Npm Package"
+            path: "npm-package"
+            id: "package"
+            item: "tgz"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify contribution and baseline
+        shell: bash
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse HEAD^)" = "$BASE_SHA"
+          git show -s --format='%H %P' HEAD
+          echo "Runner: $RUNNER_OS $RUNNER_ARCH"
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.x
+
+      - id: last_release
+        run: |
+          $releaseVersion = gh release list --repo microsoft/kiota --exclude-drafts --exclude-pre-releases --json tagName,isLatest | ConvertFrom-Json | ? {$_.isLatest -eq $true} | select -first 1 -ExpandProperty tagName
+          if (-not $releaseVersion) { throw "No stable Kiota release found in microsoft/kiota." }
+          Write-Output "Upstream release: $releaseVersion"
+          Write-Output "RELEASE_VERSION=$releaseVersion" >> $Env:GITHUB_OUTPUT
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - run: scripts/update-vscode-releases.ps1 -version "${{ steps.last_release.outputs.RELEASE_VERSION }}" -packageJsonFilePath "./vscode/packages/microsoft-kiota/package.json" -runtimeFilePath "./vscode/packages/npm-package/lib/runtime.json" -online
+        shell: pwsh
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: vscode
+
+      - run: npm run package:${{ matrix.builds.id }}
+        if: matrix.builds.id == 'package'
+        name: "Package - ${{ matrix.builds.id }}"
+        working-directory: vscode
+
+      - run: |
+          npm i
+          npm run build
+        working-directory: vscode/packages/
+        name: "Package - ${{ matrix.builds.id }}"
+        if: matrix.builds.id == 'vscode'
+      - run: |
+          npm i -g @vscode/vsce
+          vsce package
+        working-directory: vscode/packages/${{ matrix.builds.path }}
+        name: "Package - ${{ matrix.builds.id }}"
+        if: matrix.builds.id == 'vscode'
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.builds.name }}
+          path: vscode/packages/${{ matrix.builds.path }}/*.${{ matrix.builds.item }}
