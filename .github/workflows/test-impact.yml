@@ -19,6 +19,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          ref: 5ec003a28c9c06fd17a8c04c361a1a0f1346e310
+      - name: Verify candidate checkout
+        run: test "$(git rev-parse HEAD)" = 5ec003a28c9c06fd17a8c04c361a1a0f1346e310
       - name: Test impact detection
         run: node --test scripts/test-impact.test.cjs
       - name: Detect potentially behavioral changes

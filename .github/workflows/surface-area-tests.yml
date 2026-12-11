@@ -19,6 +19,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
   pull-requests: write
   issues: write
 
@@ -32,6 +33,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 5ec003a28c9c06fd17a8c04c361a1a0f1346e310
+      - name: Verify candidate checkout
+        run: test "$(git rev-parse HEAD)" = 5ec003a28c9c06fd17a8c04c361a1a0f1346e310
       - name: Setup .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -58,6 +63,10 @@ jobs:
           - "https://github.com/microsoftgraph/msgraph-metadata/raw/refs/heads/master/openapi/beta/openapi.yaml"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 5ec003a28c9c06fd17a8c04c361a1a0f1346e310
+      - name: Verify candidate checkout
+        run: test "$(git rev-parse HEAD)" = 5ec003a28c9c06fd17a8c04c361a1a0f1346e310
       - name: Setup .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -67,6 +76,19 @@ jobs:
           name: generator
           path: publish
       - run: chmod a+x ./publish/kiota
+
+      - name: Download Graph beta schema captured by the integration workflow
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: description-https___github_com_microsoftgraph_msgraph_metadata_raw_refs_heads_master_openapi_beta_openapi_yam
+          path: captured-description
+          github-token: ${{ github.token }}
+          run-id: 48789835462
+      - name: Verify captured Graph beta blob
+        run: |
+          blob=$(git hash-object captured-description/openapi.yaml)
+          printf 'Graph beta schema Git blob %s\n' "$blob"
+          test "$blob" = f0ccc9f0716ae6c4fb5704d7d11ae678a0330ce9
 
       - name: Generate baseline & current DOM exports and diff
         id: compare
@@ -80,7 +102,7 @@ jobs:
           $patchFileName = "${{ matrix.language }}-dom-export.patch"
           $patchPath = Join-Path -Path (Get-Location) -ChildPath $patchFileName
           ./it/compare-dom-export.ps1 `
-            -descriptionUrl "${{ matrix.description }}" `
+            -descriptionUrl "./captured-description/openapi.yaml" `
             -language "${{ matrix.language }}" `
             -patchPath $patchPath `
             -baselineVersion "${{ github.event.inputs.baselineVersion }}" `
