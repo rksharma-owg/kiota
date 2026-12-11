@@ -1,0 +1,58 @@
+name: Kiota 8724 native macOS release preflight
+on:
+  push:
+    branches: [fix/8724-native-macos-preflight]
+permissions:
+  contents: read
+jobs:
+  test-release:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: a6c944bf312f49500e39ce4a4c6f5771bac40511
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify tested merge and ARM64 runner
+        run: |
+          test "$(git rev-parse HEAD)" = a6c944bf312f49500e39ce4a4c6f5771bac40511
+          test "$(git rev-parse HEAD^2)" = 51057f44066bca238b33608003e70c760fe44ed5
+          test "$(uname -m)" = arm64
+          sw_vers
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Restore dependencies
+        run: dotnet restore kiota.slnx
+      - name: Test private credential storage
+        shell: bash
+        run: |
+          dotnet test --project ./tests/Kiota.Builder.Tests/Kiota.Builder.Tests.csproj -c Release --filter-class "Kiota.Builder.Tests.SearchProviders.GitHub.Authentication.*"
+          dotnet test --project ./tests/Kiota.Tests/Kiota.Tests.csproj -c Release --filter-class "Kiota.Tests.GitHubLogoutTests"
+      - name: Publish xcode-27
+        run: dotnet publish ./src/kiota/kiota.csproj -c Release -p:PublishSingleFile=true -o ./xcode-27 -f net10.0
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: xcode-27
+          path: ./xcode-27
+
+      # Mac and Linux
+      - name: Isolate the binary
+        if: runner.os != 'Windows'
+        run: |
+          mkdir ./xcode-27-standalone
+          cp ./xcode-27/kiota ./xcode-27-standalone/kiota
+      - name: Check the built in default settings
+        if: runner.os != 'Windows'
+        run: |
+          INFO_RESULT=$(./xcode-27-standalone/kiota info -l Java)
+          if [[ $INFO_RESULT == *"maturity level"* ]]; then
+            echo "Built in defaults are working"
+          else
+            echo "Built in defaults NOT working"
+            ./xcode-27/kiota info -l Java
+            exit 1
+          fi
