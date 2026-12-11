@@ -1,0 +1,99 @@
+name: Kiota dependency audit native macOS ARM64 alternate runner
+on:
+  push:
+    branches: [ci/kiota-deps-audit-dec11-macos26]
+permissions:
+  contents: read
+env:
+  PATCH_SHA: "5ec003a28c9c06fd17a8c04c361a1a0f1346e310"
+  BASE_SHA: "feff3d7566cd128877b42736b61e941841597cb6"
+jobs:
+  test-release:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.PATCH_SHA }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact source, parent and runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PATCH_SHA"
+          test "$(git rev-parse HEAD^)" = "$BASE_SHA"
+          git show -s --format='%H %P'
+          printf 'Runner OS: %s; architecture: %s\n' "$RUNNER_OS" "$RUNNER_ARCH"
+          uname -a
+          test "$RUNNER_OS" = "macOS"
+          test "$RUNNER_ARCH" = "ARM64"
+          test "$(uname -m)" = "arm64"
+          sw_vers
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Record selected SDK and runtimes
+        run: dotnet --info
+      - name: Restore dependencies
+        run: dotnet restore kiota.slnx
+      - name: Test private credential storage
+        shell: bash
+        run: |
+          dotnet test --project ./tests/Kiota.Builder.Tests/Kiota.Builder.Tests.csproj -c Release --filter-class "Kiota.Builder.Tests.SearchProviders.GitHub.Authentication.*"
+          dotnet test --project ./tests/Kiota.Tests/Kiota.Tests.csproj -c Release --filter-class "Kiota.Tests.GitHubLogoutTests"
+      - name: Publish ${{ matrix.os }}
+        run: dotnet publish ./src/kiota/kiota.csproj -c Release -p:PublishSingleFile=true -o ./${{ matrix.os }} -f net10.0
+
+      - name: Verify native single-file binary architecture
+        shell: bash
+        run: |
+          file ./${{ matrix.os }}/kiota
+          file ./${{ matrix.os }}/kiota | grep -E 'Mach-O.*arm64'
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.os }}
+          path: ./${{ matrix.os }}
+
+      # Mac and Linux
+      - name: Isolate the binary
+        if: runner.os != 'Windows'
+        run: |
+          mkdir ./${{ matrix.os }}-standalone
+          cp ./${{ matrix.os }}/kiota ./${{ matrix.os }}-standalone/kiota
+      - name: Check the built in default settings
+        if: runner.os != 'Windows'
+        run: |
+          INFO_RESULT=$(./${{ matrix.os }}-standalone/kiota info -l Java)
+          if [[ $INFO_RESULT == *"maturity level"* ]]; then
+            echo "Built in defaults are working"
+          else
+            echo "Built in defaults NOT working"
+            ./${{ matrix.os }}/kiota info -l Java
+            exit 1
+          fi
+
+      # Win
+      - name: Isolate the binary
+        if: runner.os == 'Windows'
+        run: |
+          mkdir ./${{ matrix.os }}-standalone
+          cp ./${{ matrix.os }}/kiota.exe ./${{ matrix.os }}-standalone/kiota.exe
+      - name: Check the built in default settings
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          INFO_RESULT=$(./${{ matrix.os }}-standalone/kiota.exe info -l Java)
+          if [[ $INFO_RESULT == *"maturity level"* ]]; then
+            echo "Built in defaults are working"
+          else
+            echo "Built in defaults NOT working"
+            ./${{ matrix.os }}/kiota info -l Java
+            exit 1
+          fi
