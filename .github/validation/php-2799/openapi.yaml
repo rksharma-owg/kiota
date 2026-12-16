@@ -1,0 +1,38 @@
+openapi: 3.0.3
+info:
+  title: Deprecation generator check
+  version: 1.0.0
+paths:
+  /items:
+    get:
+      deprecated: true
+      x-ms-deprecation:
+        description: Use the current operation
+        version: '2.0'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+components:
+  schemas:
+    Envelope:
+      type: object
+      properties:
+        legacy:
+          $ref: '#/components/schemas/LegacyStatus'
+        current:
+          $ref: '#/components/schemas/CurrentStatus'
+    LegacyStatus:
+      type: string
+      deprecated: true
+      x-ms-deprecation:
+        description: Use the new status
+        version: '2.0'
+      enum: [pending, active]
+    CurrentStatus:
+      type: string
+      description: Current status choices
+      enum: [unknown, active]

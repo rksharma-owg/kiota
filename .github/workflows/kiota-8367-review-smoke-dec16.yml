@@ -1,0 +1,52 @@
+name: Kiota 8367 generated PHP syntax and PHPDoc
+
+on:
+  push:
+    branches: [ci/8367-review-hosted-dec16]
+
+permissions:
+  contents: read
+
+env:
+  SOURCE_SHA: "c5bdbda39ce5466f0c3dd9977c5b1ecb3a51687a"
+  BASE_SHA: "50d1aca77966752eae0c73a64dbdf1ad08ef58bd"
+
+jobs:
+  phpdoc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: validation
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          fetch-depth: 2
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: source/global.json
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+        with:
+          php-version: "8.2"
+          coverage: none
+      - name: Verify source and build generator
+        working-directory: source
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse HEAD^2)" = "$BASE_SHA"
+          git show --no-patch --format='%H %P'
+          dotnet build src/kiota/kiota.csproj -f net10.0
+      - name: Generate and lint PHP and verify annotations
+        shell: bash
+        run: |
+          dotnet source/src/kiota/bin/Debug/net10.0/kiota.dll generate -l PHP -d validation/.github/validation/php-2799/openapi.yaml -n 'Example' -o generated
+          php --version
+          find generated -name '*.php' -print0 | xargs -0 -n 1 php -l
+          grep -F '@deprecated 2.0 Use the new status' generated/Models/LegacyStatus.php
+          grep -F 'Current status choices' generated/Models/CurrentStatus.php
+          if grep -F '@deprecated' generated/Models/CurrentStatus.php; then exit 1; fi
+          grep -F '@deprecated 2.0 Use the current operation' generated/Items/ItemsRequestBuilder.php
+          test "$(grep -Fc '@deprecated 2.0 Use the new status' generated/Models/Envelope.php)" -eq 3

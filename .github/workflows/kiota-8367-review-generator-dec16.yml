@@ -1,0 +1,40 @@
+name: Kiota 8367 PHP writer tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/8367-review-hosted-dec16]
+    paths: [.github/workflows/kiota-8367-review-generator-dec16.yml]
+permissions:
+  contents: read
+jobs:
+  references:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: c5bdbda39ce5466f0c3dd9977c5b1ecb3a51687a
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify contribution commit
+        shell: bash
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "c5bdbda39ce5466f0c3dd9977c5b1ecb3a51687a"
+          test "$(git rev-parse HEAD^2)" = "50d1aca77966752eae0c73a64dbdf1ad08ef58bd"
+          git show --no-patch --format='%H %P %T'
+          echo "Runner: $RUNNER_OS $RUNNER_ARCH"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            test "$RUNNER_ARCH" = ARM64
+            test "$(uname -m)" = arm64
+          fi
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - name: Run C# and Go PHP writer tests
+        shell: bash
+        run: |
+          dotnet test --project tests/Kiota.Builder.Tests/Kiota.Builder.Tests.csproj -c Release --filter-class 'Kiota.Builder.Tests.Writers.Php.*'
