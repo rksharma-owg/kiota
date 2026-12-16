@@ -1,0 +1,40 @@
+name: Kiota 8673 document download and local-reference tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/8673-release-hosted-dec16]
+    paths: [.github/workflows/kiota-8673-release-generator-dec16.yml]
+permissions:
+  contents: read
+jobs:
+  references:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 75f53ae80cbe44b2e130f73a814a4194079c9135
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify contribution commit
+        shell: bash
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "75f53ae80cbe44b2e130f73a814a4194079c9135"
+          test "$(git rev-parse HEAD^2)" = "50d1aca77966752eae0c73a64dbdf1ad08ef58bd"
+          git show --no-patch --format='%H %P %T'
+          echo "Runner: $RUNNER_OS $RUNNER_ARCH"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            test "$RUNNER_ARCH" = ARM64
+            test "$(uname -m)" = arm64
+          fi
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - name: Run C# and Go document download and local-reference tests
+        shell: bash
+        run: |
+          dotnet test --project tests/Kiota.Builder.Tests/Kiota.Builder.Tests.csproj -c Release --filter-class 'Kiota.Builder.Tests.OpenApiExtensions.OpenApiDocumentDownloadServiceTests'
