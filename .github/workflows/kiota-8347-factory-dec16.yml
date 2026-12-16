@@ -1,0 +1,41 @@
+name: Kiota 8347 factory and lifecycle regressions
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/8347-hosted-dec16]
+    paths: [.github/workflows/kiota-8347-factory-dec16.yml]
+permissions:
+  contents: read
+jobs:
+  references:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 7fea8b3e79db9a304a879bcab0d2d18aa981d0ad
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify contribution commit
+        shell: bash
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "7fea8b3e79db9a304a879bcab0d2d18aa981d0ad"
+          test "$(git rev-parse HEAD^2)" = "3074c62ff642e369aaa552222ac130db2bd5fa83"
+          git show --no-patch --format='%H %P %T'
+          echo "Runner: $RUNNER_OS $RUNNER_ARCH"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            test "$RUNNER_ARCH" = ARM64
+            test "$(uname -m)" = arm64
+          fi
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - name: Run C# and Go factory and lifecycle regressions
+        shell: bash
+        run: |
+          dotnet test --project tests/Kiota.Builder.Tests/Kiota.Builder.Tests.csproj -c Release --filter-method '*CreatesBackwardCompatibleFactoryWhileSharedModelPropertiesAreBuildingAsync*'
+          dotnet test --project tests/Kiota.Builder.Tests/Kiota.Builder.Tests.csproj -c Release --filter-method '*RegistersModelLifecycleBeforePublishingClass*'
