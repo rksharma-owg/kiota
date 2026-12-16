@@ -1,0 +1,64 @@
+name: Kiota 8723 review Go runtime preflight
+
+on:
+  push:
+    branches: [ci/8723-review-hosted-dec16]
+
+permissions:
+  contents: read
+
+env:
+  SOURCE_SHA: 8916ce3f51d51d65496db624713ce64cc9b3fd13
+  BASE_SHA: 50d1aca77966752eae0c73a64dbdf1ad08ef58bd
+
+jobs:
+  go-runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: validation
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          fetch-depth: 2
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: source/global.json
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: "^1.25"
+          cache: false
+      - name: Verify contribution and build the CLI
+        working-directory: source
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse HEAD^2)" = "$BASE_SHA"
+          git show --no-patch --format='%H %P %T'
+          dotnet build src/kiota/kiota.csproj -f net10.0
+      - name: Build generated Go clients and round-trip both union variants
+        shell: bash
+        run: |
+          fixture="$PWD/validation/.github/validation/go-319"
+          cli="$PWD/source/src/kiota/bin/Debug/net10.0/kiota.dll"
+          for mode in plain backed; do
+            mkdir "$mode"
+            (
+              cd "$mode"
+              flags=()
+              if [[ "$mode" == backed ]]; then flags+=(--backing-store); fi
+              dotnet "$cli" generate -l Go -d "$fixture/go-repro.yaml" -n example.com/repro/client -o client "${flags[@]}"
+              cp "$fixture/go-runtime_test.go" runtime_test.go
+              go mod init example.com/repro
+              go mod edit -require github.com/microsoft/kiota-abstractions-go@v1.12.4
+              go mod tidy
+              go version
+              go list -m github.com/microsoft/kiota-abstractions-go
+              go build ./...
+              go test -v ./...
+            )
+          done
