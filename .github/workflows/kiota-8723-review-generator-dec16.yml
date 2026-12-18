@@ -1,0 +1,40 @@
+name: Kiota 8723 review Go union code generation
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/8723-inbox-hosted-dec18]
+    paths: [.github/workflows/kiota-8723-review-generator-dec16.yml]
+permissions:
+  contents: read
+jobs:
+  references:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: cb51a589175d2cd4e56e1fb850e7d9746f9bf14d
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify contribution commit
+        shell: bash
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "cb51a589175d2cd4e56e1fb850e7d9746f9bf14d"
+          test "$(git rev-parse HEAD^2)" = "7e548253e69b1dd2a959a988c417ddc1d1fe9332"
+          git show --no-patch --format='%H %P %T'
+          echo "Runner: $RUNNER_OS $RUNNER_ARCH"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            test "$RUNNER_ARCH" = ARM64
+            test "$(uname -m)" = arm64
+          fi
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - name: Run C# and Go Go union code generation
+        shell: bash
+        run: |
+          dotnet test --project tests/Kiota.Builder.Tests/Kiota.Builder.Tests.csproj -c Release --filter-method '*GeneratesGoUnionPropertiesWithConsistentTypesAsync*'

@@ -1,0 +1,49 @@
+openapi: 3.0.3
+info:
+  title: kiota go backing-store oneOf collection repro
+  version: 1.0.0
+paths:
+  /things:
+    get:
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/envelope'
+components:
+  schemas:
+    envelope:
+      type: object
+      properties:
+        included:
+          type: array
+          items:
+            oneOf:
+              - $ref: '#/components/schemas/cat'
+              - $ref: '#/components/schemas/dog'
+            discriminator:
+              propertyName: type
+              mapping:
+                cat: '#/components/schemas/cat'
+                dog: '#/components/schemas/dog'
+        size:
+          default: "foo"
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: string
+    cat:
+      type: object
+      required: [type]
+      properties:
+        type: { type: string, pattern: '^cat$' }
+        meows: { type: boolean }
+    dog:
+      type: object
+      required: [type]
+      properties:
+        type: { type: string, pattern: '^dog$' }
+        barks: { type: boolean }
